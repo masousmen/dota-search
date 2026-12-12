@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Поиск по патчам Dota 2</title>
+  <link rel="icon" href="/art/dota2_logo_symbol.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="wrap"><img src="/art/dota2_logo_horiz.png" alt="Dota 2"></header>
+  <div class="band">
+    <div class="wrap search">
+      <h1>Поиск по патчам</h1>
+      <form role="search" autocomplete="off">
+        <input type="search" lang="en" aria-label="Запрос на английском" placeholder="Поиск на английском" spellcheck="false">
+        <button type="submit" aria-label="Найти">
+          <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="7.4"/><path d="m16 16 5 5"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </div>
+  <p id="range">{{COVERAGE}}</p>
+  <main class="wrap">
+    <p id="status" role="status"></p>
+    <section hidden>
+      <h2></h2>
+      <ol lang="en" aria-label="Результаты поиска"></ol>
+    </section>
+  </main>
+
+  <script>
+    const input = document.querySelector('input')
+    const panel = document.querySelector('section')
+    const list = document.querySelector('ol')
+    const message = document.querySelector('#status')
+    const icons = fetch('/art/icons.json').then(response => response.json())
+    const titles = {heroes: 'Изменения героев', items: 'Изменения предметов', units: 'Изменения нейтральных крипов'}
+
+    function add(parent, tag, cls = '', text = '') {
+      const node = document.createElement(tag)
+      node.className = cls
+      node.textContent = text
+      parent.append(node)
+      return node
+    }
+
+    function icon(parent, id, cls) {
+      if (!id) return
+      const img = add(parent, 'img', cls)
+      img.src = '/art/' + id + '.png'
+      img.alt = ''
+      if (cls === 'attr') img.title = id.replace('hero_', '')
+    }
+
+    function display(rows, atlas) {
+      const kinds = new Set()
+      let group, notes, lastName, lastTopic
+      for (const row of rows) {
+        const [patch, name, topic] = row.title.split(' | ')
+        if (name !== lastName) {
+          const art = atlas.objects[name]
+          const kind = art ? art.split('/')[0] : 'other'
+          kinds.add(kind)
+          group = add(list, 'li', kind === 'heroes' ? 'hero' : '')
+          const header = add(group, 'div', 'identity')
+          icon(header, art, kind)
+          icon(header, atlas.attributes[name], 'attr')
+          add(header, 'h3', '', name === 'General' ? 'General changes' : name)
+          lastName = name
+          lastTopic = null
+        }
+        if (topic !== lastTopic) {
+          const block = add(group, 'div', 'skill')
+          const art = atlas.spells[name + ' | ' + topic] || (topic.startsWith('Innate Ability') && 'innate_icon')
+          icon(block, art, 'abilities')
+          notes = add(block, 'div', 'notes')
+          if (!['Item', 'Neutral item', 'Hero', 'Neutral creep', 'Gameplay', 'General', name].includes(topic))
+            add(notes, 'h4', '', topic)
+          lastTopic = topic
+        }
+        const note = add(notes, 'div', 'note')
+        add(note, 'p', '', row.text)
+        const link = add(note, 'a', '', patch)
+        link.href = row.url
+        link.target = '_blank'
+        link.rel = 'noreferrer'
+      }
+      const title = kinds.size === 1 && titles[Array.from(kinds)[0]]
+      panel.querySelector('h2').textContent = title || 'Результаты поиска'
+      panel.hidden = !rows.length
+      message.textContent = rows.length ? '' : 'Подходящих изменений не найдено.'
+    }
+
+    let lastQuery
+    document.querySelector('form').onsubmit = async event => {
+      event.preventDefault()
+      const q = input.value.trim()
+      if (!q) return
+      lastQuery = q
+      document.body.classList.add('used')
+      message.textContent = 'Ищем…'
+      const response = await fetch('/api/search', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({q})
+      })
+      const data = await response.json()
+      const atlas = await icons
+      if (lastQuery !== q) return
+      list.replaceChildren()
+      display(data.results, atlas)
+    }
+  </script>
+</body>
+</html>
